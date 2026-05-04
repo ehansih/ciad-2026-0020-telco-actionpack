@@ -1,0 +1,195 @@
+{
+  "title": "CIAD-2026-0020 Telco War-Room",
+  "uid": "ciad-2026-0020-warroom",
+  "schemaVersion": 38,
+  "version": 1,
+  "tags": ["ciad-2026-0020", "telco", "war-room"],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": { "from": "now-24h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "operator",
+        "type": "constant",
+        "label": "Operator",
+        "query": "ALL",
+        "current": { "text": "ALL", "value": "ALL" }
+      },
+      {
+        "name": "domain",
+        "type": "custom",
+        "label": "Domain",
+        "query": "signalling,core,oam,it,roaming",
+        "current": { "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "multi": true
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Posture Strap (KPIs)",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Internet-facing exposed ports",
+      "gridPos": { "x": 0, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "telco_exposed_ports_total" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [
+        {"color": "green", "value": null},
+        {"color": "orange", "value": 50},
+        {"color": "red", "value": 200}
+      ]}}}
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Critical CVEs > 24h unpatched (internet-facing)",
+      "gridPos": { "x": 4, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "telco_cve_internetfacing_age{severity=\"critical\",age_gt=\"24h\"}" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [
+        {"color": "green", "value": 0}, {"color": "red", "value": 1}
+      ]}}}
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Admin accounts without MFA",
+      "gridPos": { "x": 8, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "iam_admin_no_mfa_total" }]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Backups verified < 24h",
+      "gridPos": { "x": 12, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "backup_verified_under_24h_ratio" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit" }}
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Active CIAD-2026-0020 detections",
+      "gridPos": { "x": 16, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "sum(siem_alerts_active{tag=\"CIAD-2026-0020\"})" }]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "ZTNA coverage (vendor remote)",
+      "gridPos": { "x": 20, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "ztna_vendor_coverage_ratio" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit" }}
+    },
+
+    { "id": 10, "type": "row", "title": "D-01..D-06 Detections", "gridPos": { "x": 0, "y": 5, "w": 24, "h": 1 }, "collapsed": false },
+
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "D-01 GTP-C / Diameter CER burst by origin",
+      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "sum by (peer) (rate(telco_signalling_msgs_total{msg=~\"GTPC_ECHO|DIAMETER_CER\"}[5m]))"
+      }]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "D-02 MFA bypass / impossible-travel admin login",
+      "gridPos": { "x": 12, "y": 6, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "sum by (user) (rate(idp_admin_login_total{mfa=\"false\",result=\"success\"}[10m])) + sum by (user) (rate(idp_admin_impossible_travel_total[10m]))"
+      }]
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "D-03 Novel east-west flows on OAM segment (last 24h)",
+      "gridPos": { "x": 0, "y": 14, "w": 12, "h": 8 },
+      "targets": [{
+        "rawSql": "SELECT src, dst, proto, sum(bytes) AS bytes FROM netflow WHERE zone='OAM' AND first_seen_30d=false AND ts > now() - interval '24 hour' GROUP BY src, dst, proto ORDER BY bytes DESC LIMIT 50"
+      }]
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "D-04 Service accounts with interactive logins",
+      "gridPos": { "x": 12, "y": 14, "w": 12, "h": 8 },
+      "targets": [{
+        "rawSql": "SELECT host, user, session_type, src_ip, ts FROM auth_log WHERE user_type='service' AND interactive=true AND ts > now() - interval '24 hour' ORDER BY ts DESC LIMIT 100"
+      }]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "D-05 Outbound to public AI endpoints (non-allow-listed hosts)",
+      "gridPos": { "x": 0, "y": 22, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "sum by (dest_host, src_host) (rate(egress_bytes_total{dest_host=~\"api\\\\.(openai|anthropic|mistral|cohere|perplexity|x)\\\\.com|generativelanguage\\\\.googleapis\\\\.com\",sanctioned=\"false\"}[5m]))"
+      }]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "D-06 HSS / UDM enumeration ops by peer",
+      "gridPos": { "x": 12, "y": 22, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "sum by (peer) (rate(hss_udm_ops_total{op=~\"SRI|ATI|PSI|Nudm_SDM_Get|Nudm_SDM_Subscribe\"}[10m]))"
+      }]
+    },
+
+    { "id": 20, "type": "row", "title": "Domain Health Heatmap", "gridPos": { "x": 0, "y": 30, "w": 24, "h": 1 }, "collapsed": false },
+
+    {
+      "id": 21,
+      "type": "heatmap",
+      "title": "Alerts by Domain x Hour (24h)",
+      "gridPos": { "x": 0, "y": 31, "w": 24, "h": 8 },
+      "targets": [{
+        "expr": "sum by (domain) (increase(siem_alerts_total{tag=\"CIAD-2026-0020\"}[1h]))"
+      }]
+    },
+
+    { "id": 30, "type": "row", "title": "Compliance Posture", "gridPos": { "x": 0, "y": 39, "w": 24, "h": 1 }, "collapsed": false },
+
+    {
+      "id": 31,
+      "type": "bargauge",
+      "title": "Patch SLA adherence (internet-facing critical, 24h)",
+      "gridPos": { "x": 0, "y": 40, "w": 8, "h": 6 },
+      "targets": [{ "expr": "patch_sla_adherence_ratio{tier=\"internet-facing-critical\"}" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }}
+    },
+    {
+      "id": 32,
+      "type": "bargauge",
+      "title": "MFA enforcement coverage",
+      "gridPos": { "x": 8, "y": 40, "w": 8, "h": 6 },
+      "targets": [{ "expr": "mfa_coverage_ratio" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }}
+    },
+    {
+      "id": 33,
+      "type": "bargauge",
+      "title": "SBOM ingested vendors (top 10)",
+      "gridPos": { "x": 16, "y": 40, "w": 8, "h": 6 },
+      "targets": [{ "expr": "sbom_ingested_top10_count" }]
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "name": "CIAD-2026-0020 Tabletop / Drill",
+        "datasource": "-- Grafana --",
+        "iconColor": "rgba(255, 96, 96, 1)",
+        "tags": ["tabletop", "drill"]
+      }
+    ]
+  }
+}
